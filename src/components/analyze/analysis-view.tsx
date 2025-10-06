@@ -80,8 +80,10 @@ export function AnalysisView() {
       const foodInfo = classificationResult[0];
       setAnalysisResult(foodInfo);
 
+      const { foodItem, ...restOfFoodInfo } = foodInfo;
       const alternativeSuggestions = await getHealthierAlternativeSuggestions({
-        ...foodInfo,
+        ...restOfFoodInfo,
+        foodItemName: foodItem,
         dietaryGoals: 'general health',
       });
       setAlternatives(alternativeSuggestions);
