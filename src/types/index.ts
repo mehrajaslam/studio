@@ -15,3 +15,8 @@ export type HealthierAlternative = {
   healthierAlternatives: string[];
   recommendations: string;
 };
+
+export type FoodSuitability = {
+  suitability: 'Excellent' | 'Good' | 'With Moderation' | 'Not Recommended';
+  reasoning: string;
+};

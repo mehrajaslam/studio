@@ -19,12 +19,16 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { classifyMultipleFoodImages } from '@/ai/flows/classify-multiple-food-images';
 import { getHealthierAlternativeSuggestions } from '@/ai/flows/get-healthier-alternative-suggestions';
+import { checkFoodSuitability } from '@/ai/flows/check-food-suitability';
 import type {
   NutritionalInfo,
   HealthierAlternative,
+  FoodSuitability,
 } from '@/types';
-import { Barcode, Image as ImageIcon, Loader2, Search, UploadCloud } from 'lucide-react';
+import { Barcode, Image as ImageIcon, Loader2, Search, UploadCloud, Info } from 'lucide-react';
 import Image from 'next/image';
+import { Label } from '../ui/label';
+import { Badge } from '../ui/badge';
 
 const toBase64 = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -37,12 +41,14 @@ const toBase64 = (file: File): Promise<string> =>
 export function AnalysisView() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [age, setAge] = useState<number | ''>('');
   const [isLoading, setIsLoading] = useState(false);
   const [analysisResult, setAnalysisResult] = useState<NutritionalInfo | null>(
     null
   );
   const [alternatives, setAlternatives] =
     useState<HealthierAlternative | null>(null);
+  const [suitability, setSuitability] = useState<FoodSuitability | null>(null);
   const { toast } = useToast();
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -52,6 +58,7 @@ export function AnalysisView() {
       setPreview(URL.createObjectURL(file));
       setAnalysisResult(null);
       setAlternatives(null);
+      setSuitability(null);
     }
   };
 
@@ -64,10 +71,19 @@ export function AnalysisView() {
       });
       return;
     }
+    if (!age) {
+      toast({
+        title: 'Age not provided',
+        description: 'Please enter an age for suitability analysis.',
+        variant: 'destructive',
+      });
+      return;
+    }
 
     setIsLoading(true);
     setAnalysisResult(null);
     setAlternatives(null);
+    setSuitability(null);
 
     try {
       const dataUri = await toBase64(selectedFile);
@@ -80,13 +96,31 @@ export function AnalysisView() {
       const foodInfo = classificationResult[0];
       setAnalysisResult(foodInfo);
 
-      const { foodItem, ...restOfFoodInfo } = foodInfo;
-      const alternativeSuggestions = await getHealthierAlternativeSuggestions({
-        ...restOfFoodInfo,
-        foodItemName: foodItem,
-        dietaryGoals: 'general health',
-      });
+      // Fetch alternatives and suitability in parallel
+      const [alternativeSuggestions, suitabilityResult] = await Promise.all([
+        getHealthierAlternativeSuggestions({
+          foodItemName: foodInfo.foodItem,
+          calories: foodInfo.calories,
+          carbohydrates: foodInfo.carbohydrates,
+          proteins: foodInfo.proteins,
+          fats: foodInfo.fats,
+          fiber: foodInfo.fiber,
+          sugars: foodInfo.sugars,
+          dietaryGoals: 'general health',
+        }),
+        checkFoodSuitability({
+          foodItemName: foodInfo.foodItem,
+          calories: foodInfo.calories,
+          carbohydrates: foodInfo.carbohydrates,
+          proteins: foodInfo.proteins,
+          fats: foodInfo.fats,
+          sugars: foodInfo.sugars,
+          age: age as number,
+        })
+      ]);
+      
       setAlternatives(alternativeSuggestions);
+      setSuitability(suitabilityResult);
 
     } catch (error) {
       console.error(error);
@@ -100,6 +134,21 @@ export function AnalysisView() {
       setIsLoading(false);
     }
   };
+
+  const getSuitabilityBadgeVariant = (suitability?: string) => {
+    switch (suitability) {
+      case 'Excellent':
+        return 'default';
+      case 'Good':
+        return 'secondary';
+      case 'With Moderation':
+        return 'outline';
+      case 'Not Recommended':
+        return 'destructive';
+      default:
+        return 'outline';
+    }
+  }
 
   return (
     <Tabs defaultValue="photo" className="w-full">
@@ -118,21 +167,33 @@ export function AnalysisView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="flex flex-col items-center justify-center w-full">
-              <label htmlFor="file-upload" className="flex flex-col items-center justify-center w-full h-64 border-2 border-dashed rounded-lg cursor-pointer border-border hover:bg-muted/50">
-                  <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                      {preview ? (
-                         <Image src={preview} alt="Selected food" width={200} height={200} className="object-cover rounded-md max-h-56" />
-                      ) : (
-                        <>
-                          <UploadCloud className="w-10 h-10 mb-3 text-muted-foreground" />
-                          <p className="mb-2 text-sm text-muted-foreground"><span className="font-semibold text-primary">Click to upload</span> or drag and drop</p>
-                          <p className="text-xs text-muted-foreground">PNG, JPG or WEBP (MAX. 800x400px)</p>
-                        </>
-                      )}
-                  </div>
-                  <Input id="file-upload" type="file" className="hidden" accept="image/*" onChange={handleFileChange} />
-              </label>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="flex flex-col items-center justify-center w-full">
+                <label htmlFor="file-upload" className="flex flex-col items-center justify-center w-full h-64 border-2 border-dashed rounded-lg cursor-pointer border-border hover:bg-muted/50">
+                    <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                        {preview ? (
+                           <Image src={preview} alt="Selected food" width={200} height={200} className="object-cover rounded-md max-h-56" />
+                        ) : (
+                          <>
+                            <UploadCloud className="w-10 h-10 mb-3 text-muted-foreground" />
+                            <p className="mb-2 text-sm text-muted-foreground"><span className="font-semibold text-primary">Click to upload</span> or drag and drop</p>
+                            <p className="text-xs text-muted-foreground">PNG, JPG or WEBP (MAX. 800x400px)</p>
+                          </>
+                        )}
+                    </div>
+                    <Input id="file-upload" type="file" className="hidden" accept="image/*" onChange={handleFileChange} />
+                </label>
+              </div>
+              <div className='space-y-4'>
+                <Label htmlFor="age">Age</Label>
+                <Input 
+                  id="age" 
+                  type="number" 
+                  placeholder="Enter your age for suitability analysis" 
+                  value={age} 
+                  onChange={(e) => setAge(e.target.value === '' ? '' : parseInt(e.target.value))} 
+                />
+              </div>
             </div>
 
             <Button onClick={handleAnalyze} disabled={isLoading || !selectedFile} className="w-full">
@@ -178,6 +239,27 @@ export function AnalysisView() {
                         <p className="text-2xl font-bold font-headline">{analysisResult.fats}g</p>
                         <p className="text-sm text-muted-foreground">Fats</p>
                     </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {suitability && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-sky-400">
+                    <Info className="h-6 w-6" />
+                    Age-Based Suitability Analysis
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className='flex items-center gap-4'>
+                    <h4 className="font-semibold">Suitability for age {age}:</h4>
+                    <Badge variant={getSuitabilityBadgeVariant(suitability.suitability)}>{suitability.suitability}</Badge>
+                  </div>
+                  <div>
+                    <h4 className="font-semibold mb-2">Reasoning:</h4>
+                    <p className="text-muted-foreground">{suitability.reasoning}</p>
+                  </div>
                 </CardContent>
               </Card>
             )}
