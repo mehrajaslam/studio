@@ -69,4 +69,20 @@ const classifyFoodImagePrompt = ai.definePrompt({
 
   Please provide the nutritional details in a structured format.
   Remember to make educated guesses for portion sizes and nutritional values based on the image.
-  If the picture is not a food item, mark the food item as \
+  If the picture is not a food item, mark the food item as 'Not a food item' and fill nutritional values with 0.
+  `
+});
+
+const classifyMultipleFoodImagesFlow = ai.defineFlow(
+  {
+    name: 'classifyMultipleFoodImagesFlow',
+    inputSchema: ClassifyMultipleFoodImagesInputSchema,
+    outputSchema: ClassifyMultipleFoodImagesOutputSchema
+  },
+  async (input) => {
+    const results = await Promise.all(
+      input.map(photoDataUri => classifyFoodImagePrompt({ photoDataUri }))
+    );
+    return results.map(result => result.output!);
+  }
+);
